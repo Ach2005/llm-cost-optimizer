@@ -6,17 +6,42 @@ export type ModelCatalogueTier =
   | 'mid-tier'
   | 'smallest'
 
+export type PricingConditionType =
+  | 'context-window'
+  | 'service-tier'
+  | 'peak-hours'
+  | 'off-peak-hours'
+  | 'region'
+  | 'other'
+
+export interface PricingCondition {
+  type: PricingConditionType
+  description: string
+  threshold?: number
+  value?: string
+  inputPerMillion?: number
+  outputPerMillion?: number
+}
+
 export interface ModelPricing {
   inputPerMillion: number
   outputPerMillion: number
 
   cachedInputPerMillion?: number
-
+  cacheReadPerMillion?: number
   cacheWrite5mPerMillion?: number
   cacheWrite1hPerMillion?: number
 
+  cacheStoragePerMillionTokensPerHour?: number
+
   batchInputPerMillion?: number
   batchOutputPerMillion?: number
+
+  cachingSupported?: boolean
+  batchSupported?: boolean
+  batchDiscountStacksWithCaching?: boolean
+
+  conditions?: PricingCondition[]
 }
 
 export interface Model {
@@ -33,6 +58,9 @@ export interface Model {
 
   pricingSourceUrl: string
   pricingCheckedAt: string
+  pricingEffectiveFrom?: string
+
+  pricingVerified: boolean
 
   pricingNotes?: string
 }

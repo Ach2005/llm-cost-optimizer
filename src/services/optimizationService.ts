@@ -1,9 +1,10 @@
 
 import type { Model } from '../types/model'
-import type { WorkloadLine } from '../types/workload'
-import {
-  calculateWorkloadCost,
-} from './costCalculationService'
+import type {
+  CacheWriteDuration,
+  WorkloadLine,
+} from '../types/workload'
+import { calculateWorkloadCost } from './costCalculationService'
 
 export interface OptimizationOptions {
   useCommittedCapacity: boolean
@@ -19,6 +20,11 @@ export interface OptimizedWorkloadBreakdown {
   batchSavings: number
   costAfterBatch: number
 
+  cacheReadSavings: number
+  cacheWriteCost: number
+  cacheSavings: number
+  costAfterCaching: number
+
   committedCapacitySavings: number
   optimizedCost: number
 }
@@ -27,8 +33,14 @@ export interface OptimizationResult {
   currency: 'USD'
 
   baselineMonthlyCost: number
+
   totalBatchSavings: number
   costAfterBatch: number
+
+  totalCacheReadSavings: number
+  totalCacheWriteCost: number
+  totalCacheSavings: number
+  costAfterCaching: number
 
   totalCommittedCapacitySavings: number
   optimizedMonthlyCost: number
@@ -42,26 +54,102 @@ export interface OptimizationResult {
   breakdown: OptimizedWorkloadBreakdown[]
 }
 
-function validateBatchShare(workload: WorkloadLine): void {
-  const share = workload.batchEligibleShare
-
+function validateShare(
+  share: number,
+  fieldName: string,
+  workloadId: string,
+): void {
   if (
     !Number.isFinite(share) ||
     share < 0 ||
     share > 1
   ) {
     throw new Error(
-      `Invalid batch eligibility share in workload ${workload.id}. Expected a value between 0 and 1.`,
+      `Invalid ${fieldName} in workload ${workloadId}. Expected a value between 0 and 1.`,
     )
   }
 }
 
-function calculateBatchCost(
+function validateOptimizationShares(
+  workload: WorkloadLine,
+): void {
+  const hitOverlap =
+    workload.batchCacheHitOverlapShare ?? 0
+
+  const writeOverlap =
+    workload.batchCacheWriteOverlapShare ?? 0
+
+  validateShare(
+    workload.batchEligibleShare,
+    'batch eligibility share',
+    workload.id,
+  )
+
+  validateShare(
+    workload.repeatedPrefixShare,
+    'repeated prefix share',
+    workload.id,
+  )
+
+  validateShare(
+    workload.cacheHitShare,
+    'cache hit share',
+    workload.id,
+  )
+
+  validateShare(
+    workload.cacheWriteShare,
+    'cache write share',
+    workload.id,
+  )
+
+  validateShare(
+    hitOverlap,
+    'batch/cache hit overlap share',
+    workload.id,
+  )
+
+  validateShare(
+    writeOverlap,
+    'batch/cache write overlap share',
+    workload.id,
+  )
+
+  if (
+    workload.cacheHitShare + workload.cacheWriteShare >
+    workload.repeatedPrefixShare + 1e-10
+  ) {
+    throw new Error(
+      `Cache hit and write shares cannot exceed the repeated prefix share in workload ${workload.id}.`,
+    )
+  }
+
+  if (hitOverlap > workload.cacheHitShare + 1e-10) {
+    throw new Error(
+      `Batch/cache hit overlap cannot exceed the cache hit share in workload ${workload.id}.`,
+    )
+  }
+
+  if (writeOverlap > workload.cacheWriteShare + 1e-10) {
+    throw new Error(
+      `Batch/cache write overlap cannot exceed the cache write share in workload ${workload.id}.`,
+    )
+  }
+
+  if (
+    hitOverlap + writeOverlap >
+    workload.batchEligibleShare + 1e-10
+  ) {
+    throw new Error(
+      `Total batch/cache overlap cannot exceed the batch-eligible share in workload ${workload.id}.`,
+    )
+  }
+}
+
+function calculateBatchSavings(
   workload: WorkloadLine,
   model: Model,
 ): number {
-  validateBatchShare(workload)
-
   const eligibleShare = workload.batchEligibleShare
 
   if (eligibleShare === 0) {
@@ -105,15 +193,153 @@ function calculateBatchCost(
   const batchOutputTokens =
     monthlyOutputTokens * eligibleShare
 
-  const batchInputCost =
+  const standardCost =
     (batchInputTokens / 1_000_000) *
-    batchInputPrice
-
-  const batchOutputCost =
+      model.pricing.inputPerMillion +
     (batchOutputTokens / 1_000_000) *
-    batchOutputPrice
+      model.pricing.outputPerMillion
 
-  return batchInputCost + batchOutputCost
+  const batchCost =
+    (batchInputTokens / 1_000_000) *
+      batchInputPrice +
+    (batchOutputTokens / 1_000_000) *
+      batchOutputPrice
+
+  return standardCost - batchCost
+}
+
+function getCacheWritePrice(
+  model: Model,
+  duration: CacheWriteDuration,
+): number {
+  const price =
+    duration === '5m'
+      ? model.pricing.cacheWrite5mPerMillion
+      : model.pricing.cacheWrite1hPerMillion
+
+  if (
+    price === undefined ||
+    !Number.isFinite(price) ||
+    price < 0
+  ) {
+    throw new Error(
+      `Verified ${duration} cache-write pricing is missing for ${model.name}.`,
+    )
+  }
+
+  return price
+}
+
+function calculateCacheCosts(
+  workload: WorkloadLine,
+  model: Model,
+  batchStacksWithCaching: boolean,
+): {
+  cacheReadSavings: number
+  cacheWriteCost: number
+} {
+  const cacheHitShare = workload.cacheHitShare
+  const cacheWriteShare = workload.cacheWriteShare
+
+  if (
+    cacheHitShare === 0 &&
+    cacheWriteShare === 0
+  ) {
+    return {
+      cacheReadSavings: 0,
+      cacheWriteCost: 0,
+    }
+  }
+
+  if (model.pricing.cachingSupported !== true) {
+    throw new Error(
+      `Caching is not supported or verified for ${model.name}.`,
+    )
+  }
+
+  // When discounts cannot stack, batch takes priority.
+  // Explicitly exclude overlapping traffic from caching.
+  const hitOverlap = batchStacksWithCaching
+    ? 0
+    : workload.batchCacheHitOverlapShare ?? 0
+
+  const writeOverlap = batchStacksWithCaching
+    ? 0
+    : workload.batchCacheWriteOverlapShare ?? 0
+
+  const effectiveCacheHitShare =
+    cacheHitShare - hitOverlap
+
+  const effectiveCacheWriteShare =
+    cacheWriteShare - writeOverlap
+
+  const cacheReadPrice =
+    model.pricing.cacheReadPerMillion ??
+    model.pricing.cachedInputPerMillion
+
+  if (
+    effectiveCacheHitShare > 0 &&
+    (
+      cacheReadPrice === undefined ||
+      !Number.isFinite(cacheReadPrice) ||
+      cacheReadPrice < 0
+    )
+  ) {
+    throw new Error(
+      `Verified cache-read pricing is missing for ${model.name}.`,
+    )
+  }
+
+  const monthlyInputTokens =
+    workload.monthlyRequests *
+    workload.avgInputTokens
+
+  const cacheHitTokens =
+    monthlyInputTokens * effectiveCacheHitShare
+
+  const cacheWriteTokens =
+    monthlyInputTokens * effectiveCacheWriteShare
+
+  const cacheReadSavings =
+    effectiveCacheHitShare > 0
+      ? (cacheHitTokens / 1_000_000) *
+        (
+          model.pricing.inputPerMillion -
+          (cacheReadPrice as number)
+        )
+      : 0
+
+  let cacheWriteCost = 0
+
+  if (effectiveCacheWriteShare > 0) {
+    if (!workload.cacheWriteDuration) {
+      throw new Error(
+        `Cache write duration is required for workload ${workload.id}.`,
+      )
+    }
+
+    const writePrice = getCacheWritePrice(
+      model,
+      workload.cacheWriteDuration,
+    )
+
+    const standardWriteCost =
+      (cacheWriteTokens / 1_000_000) *
+      model.pricing.inputPerMillion
+
+    const actualWriteCost =
+      (cacheWriteTokens / 1_000_000) *
+      writePrice
+
+    // Additional cost compared with normal input processing.
+    cacheWriteCost =
+      actualWriteCost - standardWriteCost
+  }
+
+  return {
+    cacheReadSavings,
+    cacheWriteCost,
+  }
 }
 
 export function optimizeWorkloadCost(
@@ -138,35 +364,43 @@ export function optimizeWorkloadCost(
       )
     }
 
+    validateOptimizationShares(workload)
+
     const baseline = calculateWorkloadCost(
       workload,
       model,
     )
 
-    const batchCost = calculateBatchCost(
+    const batchSavings = calculateBatchSavings(
       workload,
       model,
     )
 
-    const batchSavings =
-      baseline.totalCost -
-      (
-        baseline.totalCost *
-        (1 - workload.batchEligibleShare)
-        +
-        batchCost
-      )
-
     const costAfterBatch =
       baseline.totalCost - batchSavings
 
+    const {
+      cacheReadSavings,
+      cacheWriteCost,
+    } = calculateCacheCosts(
+      workload,
+      model,
+      model.pricing.batchDiscountStacksWithCaching === true,
+    )
+
+    const cacheSavings =
+      cacheReadSavings - cacheWriteCost
+
+    const costAfterCaching =
+      costAfterBatch - cacheSavings
+
     const committedCapacitySavings =
       options.useCommittedCapacity
-        ? costAfterBatch * 0.20
+        ? costAfterCaching * 0.2
         : 0
 
     const optimizedCost =
-      costAfterBatch - committedCapacitySavings
+      costAfterCaching - committedCapacitySavings
 
     return {
       workloadId: workload.id,
@@ -175,32 +409,52 @@ export function optimizeWorkloadCost(
       baselineCost: baseline.totalCost,
       batchSavings,
       costAfterBatch,
+      cacheReadSavings,
+      cacheWriteCost,
+      cacheSavings,
+      costAfterCaching,
       committedCapacitySavings,
       optimizedCost,
     }
   })
 
   const sum = (
-    key:
-      | 'baselineCost'
-      | 'batchSavings'
-      | 'costAfterBatch'
-      | 'committedCapacitySavings'
-      | 'optimizedCost',
+    key: keyof Omit<
+      OptimizedWorkloadBreakdown,
+      'workloadId' | 'modelId' | 'modelName'
+    >,
   ) =>
     breakdown.reduce(
       (total, item) => total + item[key],
       0,
     )
 
-  const baselineMonthlyCost = sum('baselineCost')
-  const totalBatchSavings = sum('batchSavings')
-  const costAfterBatch = sum('costAfterBatch')
+  const baselineMonthlyCost =
+    sum('baselineCost')
+
+  const totalBatchSavings =
+    sum('batchSavings')
+
+  const costAfterBatch =
+    sum('costAfterBatch')
+
+  const totalCacheReadSavings =
+    sum('cacheReadSavings')
+
+  const totalCacheWriteCost =
+    sum('cacheWriteCost')
+
+  const totalCacheSavings =
+    sum('cacheSavings')
+
+  const costAfterCaching =
+    sum('costAfterCaching')
 
   const totalCommittedCapacitySavings =
     sum('committedCapacitySavings')
 
-  const optimizedMonthlyCost = sum('optimizedCost')
+  const optimizedMonthlyCost =
+    sum('optimizedCost')
 
   const totalMonthlySavings =
     baselineMonthlyCost - optimizedMonthlyCost
@@ -212,16 +466,27 @@ export function optimizeWorkloadCost(
 
   return {
     currency: 'USD',
+
     baselineMonthlyCost,
+
     totalBatchSavings,
     costAfterBatch,
+
+    totalCacheReadSavings,
+    totalCacheWriteCost,
+    totalCacheSavings,
+    costAfterCaching,
+
     totalCommittedCapacitySavings,
     optimizedMonthlyCost,
+
     totalMonthlySavings,
     monthlySavingsPercentage,
     annualSavings: totalMonthlySavings * 12,
+
     committedCapacityApplied:
       options.useCommittedCapacity,
+
     breakdown,
   }
 }

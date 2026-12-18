@@ -21,6 +21,8 @@ export type QualityRequirement =
   | 'good-enough'
   | 'cheapest'
 
+export type CacheWriteDuration = '5m' | '1h'
+
 export interface WorkloadLine {
   id: string
 
@@ -37,7 +39,17 @@ export interface WorkloadLine {
   qualityRequirement: QualityRequirement
 
   repeatedPrefixShare: number
+  cacheHitShare: number
+  cacheWriteShare: number
+  cacheWriteDuration?: CacheWriteDuration
+
   batchEligibleShare: number
+
+  // Fractions of total monthly input-token volume that
+  // are both batch-eligible and cache-eligible.
+  // These are explicit assumptions, not measured telemetry.
+  batchCacheHitOverlapShare?: number
+  batchCacheWriteOverlapShare?: number
 
   inferredFields?: string[]
 }

@@ -13,9 +13,14 @@ const testModel: Model = {
   pricing: {
     inputPerMillion: 2,
     outputPerMillion: 8,
+    cachedInputPerMillion: 0.5,
+    cacheWrite5mPerMillion: 2.5,
+    cacheWrite1hPerMillion: 3,
+    cachingSupported: true,
     batchInputPerMillion: 1,
     batchOutputPerMillion: 4,
     batchSupported: true,
+    batchDiscountStacksWithCaching: false,
   },
   contextWindowTokens: 100000,
   pricingSourceUrl: 'https://example.com/test-pricing',
@@ -37,7 +42,11 @@ function createWorkload(
     taskType: 'chat',
     qualityRequirement: 'good-enough',
     repeatedPrefixShare: 0,
+    cacheHitShare: 0,
+    cacheWriteShare: 0,
     batchEligibleShare: 0,
+    batchCacheHitOverlapShare: 0,
+    batchCacheWriteOverlapShare: 0,
     ...overrides,
   }
 }
@@ -56,12 +65,10 @@ describe('optimizeWorkloadCost', () => {
   })
 
   it('calculates batch savings for eligible traffic', () => {
-    const workload = createWorkload({
-      batchEligibleShare: 0.5,
-    })
-
     const result = optimizeWorkloadCost(
-      [workload],
+      [createWorkload({
+        batchEligibleShare: 0.5,
+      })],
       [testModel],
       { useCommittedCapacity: false },
     )
@@ -72,12 +79,8 @@ describe('optimizeWorkloadCost', () => {
   })
 
   it('does not apply batch savings to ineligible traffic', () => {
-    const workload = createWorkload({
-      batchEligibleShare: 0,
-    })
-
     const result = optimizeWorkloadCost(
-      [workload],
+      [createWorkload()],
       [testModel],
       { useCommittedCapacity: false },
     )
@@ -87,48 +90,44 @@ describe('optimizeWorkloadCost', () => {
   })
 
   it('applies committed capacity to the remaining cost', () => {
-  const result = optimizeWorkloadCost(
-    [createWorkload()],
-    [testModel],
-    { useCommittedCapacity: true },
-  )
-
-  expect(result.baselineMonthlyCost).toBe(6)
-  expect(result.totalCommittedCapacitySavings).toBeCloseTo(1.2, 10)
-  expect(result.optimizedMonthlyCost).toBeCloseTo(4.8, 10)
-})
-
-  it('does not double-count batch and committed capacity savings', () => {
-    const workload = createWorkload({
-      batchEligibleShare: 0.5,
-    })
-
     const result = optimizeWorkloadCost(
-      [workload],
+      [createWorkload()],
       [testModel],
       { useCommittedCapacity: true },
     )
 
-    // Baseline = $6.
-    // Batch savings = $1.50.
-    // Remaining cost = $4.50.
-    // Committed capacity saves 20% of $4.50 = $0.90.
-    // Final cost = $3.60.
+    expect(result.baselineMonthlyCost).toBe(6)
+    expect(result.totalCommittedCapacitySavings)
+      .toBeCloseTo(1.2, 10)
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(4.8, 10)
+  })
+
+  it('does not double-count batch and committed capacity savings', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        batchEligibleShare: 0.5,
+      })],
+      [testModel],
+      { useCommittedCapacity: true },
+    )
+
     expect(result.totalBatchSavings).toBe(1.5)
     expect(result.costAfterBatch).toBe(4.5)
-    expect(result.totalCommittedCapacitySavings).toBe(0.9)
-    expect(result.optimizedMonthlyCost).toBe(3.6)
-    expect(result.totalMonthlySavings).toBe(2.4)
+    expect(result.totalCommittedCapacitySavings)
+      .toBeCloseTo(0.9, 10)
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(3.6, 10)
+    expect(result.totalMonthlySavings)
+      .toBeCloseTo(2.4, 10)
   })
 
   it('rejects invalid batch eligibility shares', () => {
-    const workload = createWorkload({
-      batchEligibleShare: 1.5,
-    })
-
     expect(() =>
       optimizeWorkloadCost(
-        [workload],
+        [createWorkload({
+          batchEligibleShare: 1.5,
+        })],
         [testModel],
         { useCommittedCapacity: false },
       ),
@@ -136,7 +135,7 @@ describe('optimizeWorkloadCost', () => {
   })
 
   it('rejects batch optimization without verified batch support', () => {
-    const modelWithoutBatch = {
+    const modelWithoutBatch: Model = {
       ...testModel,
       pricing: {
         inputPerMillion: 2,
@@ -145,13 +144,11 @@ describe('optimizeWorkloadCost', () => {
       },
     }
 
-    const workload = createWorkload({
-      batchEligibleShare: 0.5,
-    })
-
     expect(() =>
       optimizeWorkloadCost(
-        [workload],
+        [createWorkload({
+          batchEligibleShare: 0.5,
+        })],
         [modelWithoutBatch],
         { useCommittedCapacity: false },
       ),
@@ -166,5 +163,183 @@ describe('optimizeWorkloadCost', () => {
         { useCommittedCapacity: false },
       ),
     ).toThrow(/At least one workload is required/)
+  })
+
+  it('calculates cache-read savings', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        cacheHitShare: 0.5,
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    expect(result.totalCacheReadSavings)
+      .toBeCloseTo(0.75, 10)
+    expect(result.totalCacheWriteCost).toBe(0)
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(5.25, 10)
+  })
+
+  it('accounts for additional cache-write cost', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        cacheWriteShare: 0.5,
+        cacheWriteDuration: '5m',
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    expect(result.totalCacheReadSavings).toBe(0)
+    expect(result.totalCacheWriteCost)
+      .toBeCloseTo(0.25, 10)
+    expect(result.totalCacheSavings)
+      .toBeCloseTo(-0.25, 10)
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(6.25, 10)
+  })
+
+  it('uses the selected one-hour cache-write price', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        cacheWriteShare: 0.5,
+        cacheWriteDuration: '1h',
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    expect(result.totalCacheWriteCost)
+      .toBeCloseTo(0.5, 10)
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(6.5, 10)
+  })
+
+  it('rejects caching when the model does not support it', () => {
+    const modelWithoutCaching: Model = {
+      ...testModel,
+      pricing: {
+        inputPerMillion: 2,
+        outputPerMillion: 8,
+        cachingSupported: false,
+      },
+    }
+
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.5,
+          cacheHitShare: 0.5,
+        })],
+        [modelWithoutCaching],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/Caching is not supported or verified/)
+  })
+
+  it('rejects cache shares greater than the repeated prefix share', () => {
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.2,
+          cacheHitShare: 0.3,
+        })],
+        [testModel],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/cannot exceed the repeated prefix share/)
+  })
+
+  it('excludes overlapping batch/cache hits when discounts cannot stack', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        batchEligibleShare: 0.5,
+        cacheHitShare: 0.5,
+        batchCacheHitOverlapShare: 0.25,
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    // Batch saves $1.50.
+    expect(result.totalBatchSavings).toBeCloseTo(1.5, 10)
+
+    // Only 25% of input tokens receive cache-hit savings.
+    // 250,000 tokens * ($2 - $0.50) / 1,000,000 = $0.375.
+    expect(result.totalCacheReadSavings)
+      .toBeCloseTo(0.375, 10)
+
+    expect(result.optimizedMonthlyCost)
+      .toBeCloseTo(4.125, 10)
+  })
+
+  it('rejects batch/cache hit overlap greater than cache-hit share', () => {
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.8,
+          cacheHitShare: 0.5,
+          batchEligibleShare: 0.6,
+          batchCacheHitOverlapShare: 0.6,
+        })],
+        [testModel],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/overlap cannot exceed the cache hit share/)
+  })
+
+  it('rejects batch/cache write overlap greater than cache-write share', () => {
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.8,
+          cacheWriteShare: 0.4,
+          batchEligibleShare: 0.5,
+          batchCacheWriteOverlapShare: 0.5,
+        })],
+        [testModel],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/overlap cannot exceed the cache write share/)
+  })
+
+  it('requires cache-write duration when cache writes are used', () => {
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.5,
+          cacheWriteShare: 0.5,
+        })],
+        [testModel],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/Cache write duration is required/)
+  })
+
+  it('rejects caching when cache-read pricing is missing', () => {
+    const modelWithoutReadPrice: Model = {
+      ...testModel,
+      pricing: {
+        inputPerMillion: 2,
+        outputPerMillion: 8,
+        cachingSupported: true,
+      },
+    }
+
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.5,
+          cacheHitShare: 0.5,
+        })],
+        [modelWithoutReadPrice],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/Verified cache-read pricing is missing/)
   })
 })

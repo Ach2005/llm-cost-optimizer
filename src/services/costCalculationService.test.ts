@@ -1,14 +1,12 @@
 
 import { describe, expect, it } from 'vitest'
+import type { Model } from '../types/model'
+import type { WorkloadLine } from '../types/workload'
 import {
   calculateTotalWorkloadCost,
   calculateWorkloadCost,
 } from './costCalculationService'
-import type { Model } from '../types/model'
-import type { WorkloadLine } from '../types/workload'
 
-// Test-only model with deliberately simple sample prices.
-// These are NOT production catalogue prices.
 const testModel: Model = {
   id: 'test-model',
   name: 'Test Model',
@@ -39,44 +37,46 @@ function createWorkload(
     taskType: 'chat',
     qualityRequirement: 'good-enough',
     repeatedPrefixShare: 0,
+    cacheHitShare: 0,
+    cacheWriteShare: 0,
     batchEligibleShare: 0,
     ...overrides,
   }
 }
 
 describe('calculateWorkloadCost', () => {
-  it('calculates input-token cost correctly', () => {
-    const workload = createWorkload()
+  it('calculates input token cost correctly', () => {
+    const result = calculateWorkloadCost(
+      createWorkload(),
+      testModel,
+    )
 
-    const result = calculateWorkloadCost(workload, testModel)
-
-    // 1,000 requests × 1,000 input tokens = 1 million tokens.
-    // 1 million × $2 per million = $2.
     expect(result.inputCost).toBe(2)
   })
 
-  it('calculates output-token cost correctly', () => {
-    const workload = createWorkload()
+  it('calculates output token cost correctly', () => {
+    const result = calculateWorkloadCost(
+      createWorkload(),
+      testModel,
+    )
 
-    const result = calculateWorkloadCost(workload, testModel)
-
-    // 1,000 requests × 500 output tokens = 500,000 tokens.
-    // 500,000 / 1 million × $8 = $4.
     expect(result.outputCost).toBe(4)
   })
 
   it('calculates total workload cost correctly', () => {
-    const workload = createWorkload()
-
-    const result = calculateWorkloadCost(workload, testModel)
+    const result = calculateWorkloadCost(
+      createWorkload(),
+      testModel,
+    )
 
     expect(result.totalCost).toBe(6)
   })
 
-  it('calculates monthly token volumes correctly', () => {
-    const workload = createWorkload()
-
-    const result = calculateWorkloadCost(workload, testModel)
+  it('calculates monthly input and output token volumes', () => {
+    const result = calculateWorkloadCost(
+      createWorkload(),
+      testModel,
+    )
 
     expect(result.monthlyInputTokens).toBe(1_000_000)
     expect(result.monthlyOutputTokens).toBe(500_000)
@@ -98,26 +98,27 @@ describe('calculateWorkloadCost', () => {
       pricingVerified: false,
     }
 
-    const workload = createWorkload()
-
     expect(() =>
-      calculateWorkloadCost(workload, unverifiedModel),
+      calculateWorkloadCost(
+        createWorkload(),
+        unverifiedModel,
+      ),
     ).toThrow(/has not been verified/)
   })
 
   it('rejects a model that does not match the workload', () => {
     const workload = createWorkload({
-      modelId: 'another-model',
+      modelId: 'different-model',
     })
 
     expect(() =>
       calculateWorkloadCost(workload, testModel),
-    ).toThrow(/does not match workload/)
+    ).toThrow(/Selected model does not match/)
   })
 })
 
 describe('calculateTotalWorkloadCost', () => {
-  it('adds the costs of multiple workloads correctly', () => {
+  it('calculates the total cost of multiple workloads', () => {
     const firstWorkload = createWorkload({
       id: 'workload-1',
     })
@@ -132,19 +133,20 @@ describe('calculateTotalWorkloadCost', () => {
       [testModel],
     )
 
-    // First workload = $6.
-    // Second workload = $12.
     expect(result.totalMonthlyCost).toBe(18)
     expect(result.breakdown).toHaveLength(2)
   })
 
-  it('rejects workloads with missing models', () => {
+  it('rejects a workload when its model is missing', () => {
     const workload = createWorkload({
       modelId: 'missing-model',
     })
 
     expect(() =>
-      calculateTotalWorkloadCost([workload], [testModel]),
+      calculateTotalWorkloadCost(
+        [workload],
+        [testModel],
+      ),
     ).toThrow(/was not found in the catalogue/)
   })
 })

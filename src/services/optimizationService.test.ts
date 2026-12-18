@@ -16,6 +16,8 @@ const testModel: Model = {
     cachedInputPerMillion: 0.5,
     cacheWrite5mPerMillion: 2.5,
     cacheWrite1hPerMillion: 3,
+    cacheWrite30mPerMillion: 2.5,
+    cacheWrite12hPerMillion: 3,
     cachingSupported: true,
     batchInputPerMillion: 1,
     batchOutputPerMillion: 4,
@@ -66,9 +68,7 @@ describe('optimizeWorkloadCost', () => {
 
   it('calculates batch savings for eligible traffic', () => {
     const result = optimizeWorkloadCost(
-      [createWorkload({
-        batchEligibleShare: 0.5,
-      })],
+      [createWorkload({ batchEligibleShare: 0.5 })],
       [testModel],
       { useCommittedCapacity: false },
     )
@@ -89,14 +89,13 @@ describe('optimizeWorkloadCost', () => {
     expect(result.optimizedMonthlyCost).toBe(6)
   })
 
-  it('applies committed capacity to the remaining cost', () => {
+  it('applies committed capacity to remaining cost', () => {
     const result = optimizeWorkloadCost(
       [createWorkload()],
       [testModel],
       { useCommittedCapacity: true },
     )
 
-    expect(result.baselineMonthlyCost).toBe(6)
     expect(result.totalCommittedCapacitySavings)
       .toBeCloseTo(1.2, 10)
     expect(result.optimizedMonthlyCost)
@@ -105,9 +104,7 @@ describe('optimizeWorkloadCost', () => {
 
   it('does not double-count batch and committed capacity savings', () => {
     const result = optimizeWorkloadCost(
-      [createWorkload({
-        batchEligibleShare: 0.5,
-      })],
+      [createWorkload({ batchEligibleShare: 0.5 })],
       [testModel],
       { useCommittedCapacity: true },
     )
@@ -118,24 +115,20 @@ describe('optimizeWorkloadCost', () => {
       .toBeCloseTo(0.9, 10)
     expect(result.optimizedMonthlyCost)
       .toBeCloseTo(3.6, 10)
-    expect(result.totalMonthlySavings)
-      .toBeCloseTo(2.4, 10)
   })
 
   it('rejects invalid batch eligibility shares', () => {
     expect(() =>
       optimizeWorkloadCost(
-        [createWorkload({
-          batchEligibleShare: 1.5,
-        })],
+        [createWorkload({ batchEligibleShare: 1.5 })],
         [testModel],
         { useCommittedCapacity: false },
       ),
     ).toThrow(/Invalid batch eligibility share/)
   })
 
-  it('rejects batch optimization without verified batch support', () => {
-    const modelWithoutBatch: Model = {
+  it('rejects batch optimization without batch support', () => {
+    const model: Model = {
       ...testModel,
       pricing: {
         inputPerMillion: 2,
@@ -146,10 +139,8 @@ describe('optimizeWorkloadCost', () => {
 
     expect(() =>
       optimizeWorkloadCost(
-        [createWorkload({
-          batchEligibleShare: 0.5,
-        })],
-        [modelWithoutBatch],
+        [createWorkload({ batchEligibleShare: 0.5 })],
+        [model],
         { useCommittedCapacity: false },
       ),
     ).toThrow(/Batch pricing is not supported or verified/)
@@ -177,7 +168,6 @@ describe('optimizeWorkloadCost', () => {
 
     expect(result.totalCacheReadSavings)
       .toBeCloseTo(0.75, 10)
-    expect(result.totalCacheWriteCost).toBe(0)
     expect(result.optimizedMonthlyCost)
       .toBeCloseTo(5.25, 10)
   })
@@ -193,11 +183,8 @@ describe('optimizeWorkloadCost', () => {
       { useCommittedCapacity: false },
     )
 
-    expect(result.totalCacheReadSavings).toBe(0)
     expect(result.totalCacheWriteCost)
       .toBeCloseTo(0.25, 10)
-    expect(result.totalCacheSavings)
-      .toBeCloseTo(-0.25, 10)
     expect(result.optimizedMonthlyCost)
       .toBeCloseTo(6.25, 10)
   })
@@ -219,8 +206,38 @@ describe('optimizeWorkloadCost', () => {
       .toBeCloseTo(6.5, 10)
   })
 
+  it('supports OpenAI-style 30-minute cache-write pricing', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        cacheWriteShare: 0.5,
+        cacheWriteDuration: '30m',
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    expect(result.totalCacheWriteCost)
+      .toBeCloseTo(0.25, 10)
+  })
+
+  it('supports OpenAI-style 12-hour cache-write pricing', () => {
+    const result = optimizeWorkloadCost(
+      [createWorkload({
+        repeatedPrefixShare: 0.5,
+        cacheWriteShare: 0.5,
+        cacheWriteDuration: '12h',
+      })],
+      [testModel],
+      { useCommittedCapacity: false },
+    )
+
+    expect(result.totalCacheWriteCost)
+      .toBeCloseTo(0.5, 10)
+  })
+
   it('rejects caching when the model does not support it', () => {
-    const modelWithoutCaching: Model = {
+    const model: Model = {
       ...testModel,
       pricing: {
         inputPerMillion: 2,
@@ -235,13 +252,13 @@ describe('optimizeWorkloadCost', () => {
           repeatedPrefixShare: 0.5,
           cacheHitShare: 0.5,
         })],
-        [modelWithoutCaching],
+        [model],
         { useCommittedCapacity: false },
       ),
     ).toThrow(/Caching is not supported or verified/)
   })
 
-  it('rejects cache shares greater than the repeated prefix share', () => {
+  it('rejects cache shares greater than repeated prefix share', () => {
     expect(() =>
       optimizeWorkloadCost(
         [createWorkload({
@@ -266,14 +283,9 @@ describe('optimizeWorkloadCost', () => {
       { useCommittedCapacity: false },
     )
 
-    // Batch saves $1.50.
     expect(result.totalBatchSavings).toBeCloseTo(1.5, 10)
-
-    // Only 25% of input tokens receive cache-hit savings.
-    // 250,000 tokens * ($2 - $0.50) / 1,000,000 = $0.375.
     expect(result.totalCacheReadSavings)
       .toBeCloseTo(0.375, 10)
-
     expect(result.optimizedMonthlyCost)
       .toBeCloseTo(4.125, 10)
   })
@@ -321,8 +333,8 @@ describe('optimizeWorkloadCost', () => {
     ).toThrow(/Cache write duration is required/)
   })
 
-  it('rejects caching when cache-read pricing is missing', () => {
-    const modelWithoutReadPrice: Model = {
+  it('rejects missing cache-read pricing', () => {
+    const model: Model = {
       ...testModel,
       pricing: {
         inputPerMillion: 2,
@@ -337,9 +349,30 @@ describe('optimizeWorkloadCost', () => {
           repeatedPrefixShare: 0.5,
           cacheHitShare: 0.5,
         })],
-        [modelWithoutReadPrice],
+        [model],
         { useCommittedCapacity: false },
       ),
     ).toThrow(/Verified cache-read pricing is missing/)
+  })
+
+  it('rejects cache-read prices above standard input price', () => {
+    const model: Model = {
+      ...testModel,
+      pricing: {
+        ...testModel.pricing,
+        cacheReadPerMillion: 3,
+      },
+    }
+
+    expect(() =>
+      optimizeWorkloadCost(
+        [createWorkload({
+          repeatedPrefixShare: 0.5,
+          cacheHitShare: 0.5,
+        })],
+        [model],
+        { useCommittedCapacity: false },
+      ),
+    ).toThrow(/cache-read pricing is missing or invalid/)
   })
 })

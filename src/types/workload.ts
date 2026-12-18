@@ -21,7 +21,7 @@ export type QualityRequirement =
   | 'good-enough'
   | 'cheapest'
 
-export type CacheWriteDuration = '5m' | '1h'
+export type CacheWriteDuration = '5m' | '1h' | '30m' | '12h'
 
 export interface WorkloadLine {
   id: string

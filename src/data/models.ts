@@ -12,13 +12,14 @@ export const MODEL_CATALOGUE: Model[] = [
       inputPerMillion: 2,
       outputPerMillion: 8,
       cachedInputPerMillion: 0.5,
-      cachingSupported: true,
+      cachingSupported: false,
     },
     contextWindowTokens: 1048576,
-    pricingSourceUrl: 'https://openai.com/api/pricing/',
+    pricingSourceUrl: 'https://developers.openai.com/api/docs/pricing',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Pricing and cache-write conditions require re-verification. Excluded from production calculations.',
   },
   {
     id: 'claude-sonnet-4-5',
@@ -30,13 +31,14 @@ export const MODEL_CATALOGUE: Model[] = [
       inputPerMillion: 3,
       outputPerMillion: 15,
       cachedInputPerMillion: 0.3,
-      cachingSupported: true,
+      cachingSupported: false,
     },
     contextWindowTokens: 200000,
     pricingSourceUrl: 'https://www.anthropic.com/pricing',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Current model and cache pricing require re-verification. Excluded from production calculations.',
   },
   {
     id: 'gemini-2.5-flash',
@@ -52,7 +54,8 @@ export const MODEL_CATALOGUE: Model[] = [
     pricingSourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Current model and pricing conditions require re-verification. Excluded from production calculations.',
   },
   {
     id: 'deepseek-chat',
@@ -68,7 +71,8 @@ export const MODEL_CATALOGUE: Model[] = [
     pricingSourceUrl: 'https://api-docs.deepseek.com/quick_start/pricing',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Peak/off-peak and cache-hit/cache-miss pricing are not represented by this flat rate. Excluded from production calculations.',
   },
   {
     id: 'mistral-large',
@@ -81,14 +85,15 @@ export const MODEL_CATALOGUE: Model[] = [
       outputPerMillion: 6,
     },
     contextWindowTokens: 128000,
-    pricingSourceUrl: 'https://mistral.ai/pricing',
+    pricingSourceUrl: 'https://docs.mistral.ai/inference/pricing',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Current model version and price require re-verification. Excluded from production calculations.',
   },
   {
-    id: 'llama-3.3-70b',
-    name: 'Llama 3.3 70B',
+    id: 'llama-3.3-70b-groq',
+    name: 'Llama 3.3 70B (Groq)',
     provider: 'groq',
     apiModelId: 'llama-3.3-70b-versatile',
     catalogueTier: 'mid-tier',
@@ -100,6 +105,7 @@ export const MODEL_CATALOGUE: Model[] = [
     pricingSourceUrl: 'https://groq.com/pricing/',
     pricingCheckedAt: '2026-12-18',
     pricingVerified: false,
-    pricingNotes: 'Provisional entry. Verify official pricing before use.',
+    pricingNotes:
+      'Legacy provisional entry. Do not treat these prices as current verified rates.',
   },
 ]

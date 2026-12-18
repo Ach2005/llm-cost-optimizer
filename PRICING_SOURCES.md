@@ -12,6 +12,7 @@ Pricing unit: USD per 1 million tokens unless otherwise stated.
 Only official provider documentation is accepted as a primary pricing source.
 
 A model must not be used in production cost calculations until:
+
 - Its exact API model ID is confirmed.
 - Standard input and output prices are confirmed.
 - Applicable context and service-tier conditions are recorded.
@@ -23,168 +24,204 @@ Unverified prices must remain unavailable to the production calculator.
 ## 1. OpenAI
 
 Official pricing:
-https://platform.openai.com/pricing/
 
-Models identified:
-- GPT-6.3 Astra
-- GPT-6.2 Sol
-- GPT-6.1 Terra
-- GPT-6 Luna
+https://developers.openai.com/api/docs/pricing
 
-Verified documentation:
-- Model pricing is published by processing mode.
-- Short-context and long-context rates differ.
-- Prompt caching has separate cached-input and cache-write rates.
-- Eligible background requests have separate pricing.
+Pricing characteristics:
 
-Source:
-https://platform.openai.com/pricing/
+- Model-specific input and output prices.
+- Context-length and service-tier conditions.
+- Separate cached-input prices.
+- Separate cache-write prices for different retention durations.
+- Batch pricing for eligible requests.
+
+Cache-write duration support in the application:
+
+- 30 minutes
+- 12 hours
+
+The calculator must not use a generic cache-write price across different retention durations.
 
 Verification status:
-Model family and pricing structure located.
-Do not use a single universal rate across modes or context lengths.
+
+Existing catalogue entry is provisional and must not be used in production calculations until the exact current model ID and pricing conditions are confirmed.
 
 ## 2. Anthropic
 
 Official pricing:
+
 https://www.anthropic.com/pricing
 
-Official model information:
+Official model documentation:
+
 https://docs.anthropic.com/en/docs/about-claude/models/overview
 
-Models identified:
-- Claude Haiku 5.5
-- Claude Sonnet 5.5
-- Claude Opus 5.5
+Pricing characteristics:
 
-Verified documentation:
-- Model-specific input and output prices are published.
-- Cache reads and writes have separate rates.
-- Prompt-length conditions can affect pricing.
-- Batch processing has separate pricing conditions.
+- Model-specific input and output rates.
+- Separate cache-read and cache-write rates.
+- Different cache-write retention durations.
+- Batch pricing conditions.
+- Prompt-length conditions may change prices.
 
-Sources:
-https://www.anthropic.com/claude/haiku
-https://www.anthropic.com/claude-sonnet-5-5
-https://www.anthropic.com/claude-opus-5-5
+Cache-write duration support in the application:
+
+- 5 minutes
+- 1 hour
 
 Verification status:
-Model families and standard pricing information located.
-Verify complete cache-write retention and batch conditions before enabling those savings calculations.
+
+Existing catalogue entry is provisional. Confirm current model IDs, rates and retention conditions before enabling production calculations.
 
 ## 3. Google Gemini
 
 Official pricing:
+
 https://ai.google.dev/gemini-api/docs/pricing
 
-Official model information:
+Official model documentation:
+
 https://ai.google.dev/gemini-api/docs/models
 
-Models under consideration:
-- Gemini 3.1 Pro Preview
-- Gemini 3.8 Flash
-- Gemini 3.1 Flash-Lite
+Pricing characteristics to verify:
 
-Verification status:
-Pending complete model-level verification.
-
-Required checks:
-- Exact API model IDs.
 - Standard input and output prices.
 - Cached input prices.
 - Cache storage charges.
 - Batch pricing.
 - Context-length thresholds.
-- Preview-model availability and pricing conditions.
+- Preview-model availability and pricing.
 
 Important:
+
 Use Gemini Developer API prices, not Vertex AI prices.
 
-Do not enable unverified models in production calculations.
+Verification status:
+
+Existing catalogue entry is provisional. Do not enable production calculations until exact model-level pricing and conditions have been verified.
 
 ## 4. Mistral
 
 Official pricing:
+
 https://docs.mistral.ai/inference/pricing
 
-Models identified:
-- Mistral Large 4
-- Mistral Small 4
-- Ministral 3 14B
-- Ministral 3 8B
-- Ministral 3 3B
+Pricing characteristics:
 
-Verified documentation:
-The official pricing page lists standard input, cached input where supported, and output prices.
+- Model-specific input and output rates.
+- Cached input rates for supported models.
+- Regional inference conditions.
+- Batch and priority conditions must be checked independently.
 
 Important:
+
 Cached input is not available for every model.
-Regional inference may have a separate surcharge.
-Batch and priority conditions must be checked separately.
 
 Verification status:
-Standard model pricing information located.
-Provider-specific conditions must be represented in the catalogue.
+
+Existing catalogue entry is provisional. Verify exact model IDs and current rates before enabling production calculations.
 
 ## 5. DeepSeek
 
 Official pricing:
+
 https://api-docs.deepseek.com/quick_start/pricing
 
-Models identified:
-- DeepSeek Flash
-- DeepSeek V4 Pro
+Pricing characteristics:
 
-Verified documentation:
-- Cache-hit input pricing.
-- Cache-miss input pricing.
-- Output pricing.
+- Cache-hit input rates.
+- Cache-miss input rates.
+- Output rates.
 - Peak and off-peak pricing.
-- Current API model naming.
 
 Important:
+
 Peak and off-peak prices differ.
-The calculator must not apply one rate to all hours.
+
+The current calculator does not yet implement time-based pricing. Therefore, DeepSeek's time-dependent pricing must not be represented as one universal flat price.
 
 Verification status:
-Official model families and pricing structure located.
-Implement time-based pricing before claiming accurate DeepSeek savings.
+
+Existing catalogue entry is provisional and unavailable to production calculations.
 
 ## 6. Groq
 
 Official pricing:
+
 https://groq.com/pricing/
 
-Official supported models:
+Official model documentation:
+
 https://console.groq.com/docs/models
 
 Prompt caching:
+
 https://console.groq.com/docs/prompt-caching
 
 Batch:
+
 https://console.groq.com/docs/batch
 
-Models identified:
-- OpenAI GPT-OSS 20B
-- OpenAI GPT-OSS 120B
+Pricing characteristics:
 
-Verified documentation:
-- Both model IDs are documented.
-- Input and output prices are published.
-- Prompt caching is supported for these models.
-- Cached input receives a 50% discount.
-- Batch pricing provides a 50% discount.
-- Cache and batch discounts do not stack.
+- Hosted open-weight models.
+- Model-specific input and output rates.
+- Caching conditions.
+- Batch processing conditions.
+- Some model listings may require contacting sales.
 
 Important:
-Groq is the hosting provider for these open-weight models.
-Do not confuse model ownership with API hosting.
+
+Groq is the hosting provider. The underlying model owner may be a different company.
+
+Do not assign a price to a contact-sales model.
 
 Verification status:
-Model IDs and standard pricing located.
-Confirm the current batch eligibility and API conditions before implementation.
 
-## Pricing Integrity Rules
+Existing Llama catalogue entry is provisional. Verify exact current model ID and pricing before enabling production calculations.
+
+## 7. Together AI
+
+Official pricing:
+
+https://www.together.ai/pricing
+
+Official model documentation:
+
+https://docs.together.ai/docs/serverless-models
+
+Pricing characteristics to verify:
+
+- Exact hosted model ID.
+- Input and output rates.
+- Context limits.
+- Availability and hosting conditions.
+- Batch and caching support where applicable.
+
+Verification status:
+
+No model should be marked verified until its exact API model ID and price have been confirmed from official documentation.
+
+## Cache Pricing Rules
+
+1. Cache reads and cache writes are different billing operations.
+2. Cache-write retention duration must match the provider's actual pricing.
+3. Never assume cache support across all providers.
+4. Cache storage charges must be represented separately where applicable.
+5. Never assume cache and batch discounts stack.
+6. Do not apply a cache-read discount to cache-write traffic.
+7. Do not subtract overlapping batch/cache traffic twice.
+8. If pricing conditions cannot be represented accurately, disable that optimization for the model.
+
+## Batch Pricing Rules
+
+1. Batch eligibility must be provider-specific.
+2. Use official batch input and output rates.
+3. Do not assume every model supports batch processing.
+4. Do not combine batch and cache discounts unless explicitly supported.
+5. Record eligibility assumptions separately from measured usage.
+
+## Verification Rules
 
 1. Use official provider documentation as the primary source.
 2. Never invent or estimate an API price.
@@ -192,7 +229,7 @@ Confirm the current batch eligibility and API conditions before implementation.
 4. Record the date each price was actually verified.
 5. Record pricing conditions and effective dates.
 6. Do not assume caching or batch support across providers.
-7. Do not combine discounts unless the provider explicitly permits it.
-8. Mark unverified model prices as unavailable.
-9. Review pricing whenever providers publish changes.
-10. Keep provider-specific pricing rules separate from the core cost calculation.
+7. Mark unverified model prices as unavailable.
+8. Review pricing whenever providers publish changes.
+9. Keep provider-specific pricing rules separate from core cost calculation.
+10. Never mark a price verified simply because a model appears in a provider's model list.

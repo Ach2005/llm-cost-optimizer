@@ -6,6 +6,8 @@ export type ModelCatalogueTier =
   | 'mid-tier'
   | 'smallest'
 
+export type CacheWriteDuration = '5m' | '1h' | '30m' | '12h'
+
 export type PricingConditionType =
   | 'context-window'
   | 'service-tier'
@@ -29,8 +31,11 @@ export interface ModelPricing {
 
   cachedInputPerMillion?: number
   cacheReadPerMillion?: number
+
   cacheWrite5mPerMillion?: number
   cacheWrite1hPerMillion?: number
+  cacheWrite30mPerMillion?: number
+  cacheWrite12hPerMillion?: number
 
   cacheStoragePerMillionTokensPerHour?: number
 

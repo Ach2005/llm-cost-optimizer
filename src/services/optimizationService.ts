@@ -212,10 +212,14 @@ function getCacheWritePrice(
   model: Model,
   duration: CacheWriteDuration,
 ): number {
-  const price =
-    duration === '5m'
-      ? model.pricing.cacheWrite5mPerMillion
-      : model.pricing.cacheWrite1hPerMillion
+  const prices: Record<CacheWriteDuration, number | undefined> = {
+    '5m': model.pricing.cacheWrite5mPerMillion,
+    '1h': model.pricing.cacheWrite1hPerMillion,
+    '30m': model.pricing.cacheWrite30mPerMillion,
+    '12h': model.pricing.cacheWrite12hPerMillion,
+  }
+
+  const price = prices[duration]
 
   if (
     price === undefined ||
@@ -257,8 +261,8 @@ function calculateCacheCosts(
     )
   }
 
-  // When discounts cannot stack, batch takes priority.
-  // Explicitly exclude overlapping traffic from caching.
+  // If discounts stack, cache applies to all cache-eligible
+  // traffic. Otherwise, batch takes priority for overlapping traffic.
   const hitOverlap = batchStacksWithCaching
     ? 0
     : workload.batchCacheHitOverlapShare ?? 0
@@ -282,11 +286,12 @@ function calculateCacheCosts(
     (
       cacheReadPrice === undefined ||
       !Number.isFinite(cacheReadPrice) ||
-      cacheReadPrice < 0
+      cacheReadPrice < 0 ||
+      cacheReadPrice > model.pricing.inputPerMillion
     )
   ) {
     throw new Error(
-      `Verified cache-read pricing is missing for ${model.name}.`,
+      `Verified cache-read pricing is missing or invalid for ${model.name}.`,
     )
   }
 
@@ -331,7 +336,7 @@ function calculateCacheCosts(
       (cacheWriteTokens / 1_000_000) *
       writePrice
 
-    // Additional cost compared with normal input processing.
+    // Incremental cost compared with normal input processing.
     cacheWriteCost =
       actualWriteCost - standardWriteCost
   }
@@ -394,13 +399,20 @@ export function optimizeWorkloadCost(
     const costAfterCaching =
       costAfterBatch - cacheSavings
 
+    if (costAfterCaching < -1e-8) {
+      throw new Error(
+        `Optimization produced a negative cost for workload ${workload.id}. Check pricing and traffic assumptions.`,
+      )
+    }
+
     const committedCapacitySavings =
       options.useCommittedCapacity
-        ? costAfterCaching * 0.2
+        ? Math.max(0, costAfterCaching) * 0.2
         : 0
 
     const optimizedCost =
-      costAfterCaching - committedCapacitySavings
+      Math.max(0, costAfterCaching) -
+      committedCapacitySavings
 
     return {
       workloadId: workload.id,

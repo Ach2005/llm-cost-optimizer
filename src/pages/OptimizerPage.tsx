@@ -6,9 +6,12 @@ import {
   generateWorkloadFromDescription,
   IntakeError,
 } from '../services/intakeService'
+import {
+  loadWorkloads,
+  saveWorkloads,
+  isModelInCatalogue,
+} from '../services/workloadStorageService'
 import type { WorkloadLine } from '../types/workload'
-
-const STORAGE_KEY = 'meterline-workloads'
 
 const inputClass =
   'w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white outline-none focus:border-cyan-400'
@@ -49,31 +52,11 @@ function createWorkload(): WorkloadLine {
 }
 
 function loadSavedWorkloads(): WorkloadLine[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+  const result = loadWorkloads()
 
-    if (!saved) return [createWorkload()]
-
-    const parsed: unknown = JSON.parse(saved)
-
-    if (
-      Array.isArray(parsed) &&
-      parsed.length > 0 &&
-      parsed.every(
-        (item) =>
-          typeof item === 'object' &&
-          item !== null &&
-          typeof item.id === 'string' &&
-          typeof item.modelId === 'string',
-      )
-    ) {
-      return parsed as WorkloadLine[]
-    }
-  } catch {
-    // Use a fresh workload when stored data is invalid.
-  }
-
-  return [createWorkload()]
+  return result.workloads.length > 0
+    ? result.workloads
+    : [createWorkload()]
 }
 
 function OptimizerPage() {
@@ -91,7 +74,7 @@ function OptimizerPage() {
     useState<string | null>(null)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(workloads))
+    saveWorkloads(workloads)
   }, [workloads])
 
   function updateWorkload(
@@ -198,7 +181,9 @@ function OptimizerPage() {
     }
 
     setPendingWorkloads(null)
-    setAiNotice('The AI-generated workloads have been added to your form. Review and edit them before proceeding.')
+    setAiNotice(
+      'The AI-generated workloads have been added to your form. Review and edit them before proceeding.',
+    )
     setAiError('')
   }
 
@@ -228,6 +213,19 @@ function OptimizerPage() {
     0,
   )
 
+  const legacyWorkloadCount = workloads.filter(
+    (workload) => !isModelInCatalogue(workload.modelId),
+  ).length
+
+  const hasLegacyModels = legacyWorkloadCount > 0
+
+  const unverifiedWorkloadCount = workloads.filter((workload) => {
+    const model = MODEL_CATALOGUE.find(
+      (item) => item.id === workload.modelId,
+    )
+    return !model || !model.pricingVerified
+  }).length
+
   const formatPercentage = (value: number) =>
     Number((value * 100).toFixed(2))
 
@@ -239,6 +237,8 @@ function OptimizerPage() {
     const selectedModel = MODEL_CATALOGUE.find(
       (model) => model.id === workload.modelId,
     )
+
+    const hasLegacyModel = !isModelInCatalogue(workload.modelId)
 
     const isInferred = (field: string) =>
       workload.inferredFields?.includes(field) ?? false
@@ -286,6 +286,7 @@ function OptimizerPage() {
               Provider and model
               {inferredLabel('modelId')}
             </label>
+
             <select
               id={`model-${isPreview ? 'preview-' : ''}${workload.id}`}
               value={workload.modelId}
@@ -294,6 +295,12 @@ function OptimizerPage() {
               }
               className={inputClass}
             >
+              {hasLegacyModel && (
+                <option value={workload.modelId}>
+                  {workload.provider.toUpperCase()} — {workload.modelName} (legacy model)
+                </option>
+              )}
+
               {MODEL_CATALOGUE.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.provider.toUpperCase()} — {model.name}
@@ -301,7 +308,17 @@ function OptimizerPage() {
               ))}
             </select>
 
-            {selectedModel?.pricingVerified ? (
+            {hasLegacyModel ? (
+              <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                <p className="text-sm font-semibold text-amber-300">
+                  Legacy model — replacement required
+                </p>
+                <p className="mt-1 text-xs leading-5 text-amber-200">
+                  Your original workload values are preserved. Select a
+                  current model to continue with cost analysis.
+                </p>
+              </div>
+            ) : selectedModel?.pricingVerified ? (
               <p className="mt-2 text-xs text-emerald-400">
                 Pricing verified
               </p>
@@ -665,6 +682,24 @@ function OptimizerPage() {
           </div>
         </section>
 
+        {hasLegacyModels && (
+          <section
+            role="alert"
+            className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4"
+          >
+            <p className="font-semibold text-amber-300">
+              {legacyWorkloadCount} workload
+              {legacyWorkloadCount === 1 ? '' : 's'} need a model update
+            </p>
+            <p className="mt-1 text-sm leading-6 text-amber-200">
+              Older model IDs were found in your saved workloads. Your
+              request counts and token estimates have been preserved.
+              Select a current model in each affected entry before
+              proceeding to cost analysis.
+            </p>
+          </section>
+        )}
+
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold">Your workloads</h2>
@@ -712,8 +747,22 @@ function OptimizerPage() {
             Cost analysis is not enabled yet
           </p>
           <p className="mt-2 text-sm leading-6 text-slate-300">
-            The current model catalogue contains provisional, unverified prices. Cost calculations remain blocked until pricing data is verified. Your workload inputs are saved and ready for the next stage.
+            Cost calculations remain blocked while model pricing is
+            unverified. Your workload inputs are saved and ready for
+            the next stage.
           </p>
+          {hasLegacyModels && (
+            <p className="mt-3 text-sm font-medium text-amber-300">
+              Update all legacy models before cost analysis can proceed.
+            </p>
+          )}
+          {!hasLegacyModels && unverifiedWorkloadCount > 0 && (
+            <p className="mt-3 text-sm text-amber-300">
+              {unverifiedWorkloadCount} workload
+              {unverifiedWorkloadCount === 1 ? '' : 's'} currently use
+              models whose pricing is not verified.
+            </p>
+          )}
         </div>
       </div>
     </main>

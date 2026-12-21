@@ -6,10 +6,8 @@ export interface WorkloadCostBreakdown {
   workloadId: string
   modelId: string
   modelName: string
-
   monthlyInputTokens: number
   monthlyOutputTokens: number
-
   inputCost: number
   outputCost: number
   totalCost: number
@@ -24,17 +22,17 @@ export interface CostCalculationResult {
 }
 
 function validateWorkload(workload: WorkloadLine): void {
-  const numericFields = [
+  const values = [
     workload.monthlyRequests,
     workload.avgInputTokens,
     workload.avgOutputTokens,
   ]
 
-  if (
-    numericFields.some(
-      (value) => !Number.isFinite(value) || value < 0,
-    )
-  ) {
+  const hasInvalidValue = values.some(
+    (value) => !Number.isFinite(value) || value < 0,
+  )
+
+  if (hasInvalidValue) {
     throw new Error(
       `Invalid token volume or request count in workload ${workload.id}.`,
     )
@@ -44,22 +42,21 @@ function validateWorkload(workload: WorkloadLine): void {
 function validateModel(model: Model): void {
   if (!model.pricingVerified) {
     throw new Error(
-      `Pricing for ${model.name} has not been verified. Cost calculation is blocked.`,
+      `Pricing for ${model.name} has not been verified.`,
     )
   }
 
-  const prices = [
-    model.pricing.inputPerMillion,
-    model.pricing.outputPerMillion,
-  ]
+  const inputPrice = model.pricing.inputPerMillion
+  const outputPrice = model.pricing.outputPerMillion
 
   if (
-    prices.some(
-      (price) => !Number.isFinite(price) || price < 0,
-    )
+    !Number.isFinite(inputPrice) ||
+    !Number.isFinite(outputPrice) ||
+    inputPrice < 0 ||
+    outputPrice < 0
   ) {
     throw new Error(
-      `Invalid pricing information for ${model.name}.`,
+      `Invalid input or output pricing for ${model.name}.`,
     )
   }
 }
@@ -91,6 +88,8 @@ export function calculateWorkloadCost(
     (monthlyOutputTokens / 1_000_000) *
     model.pricing.outputPerMillion
 
+  const totalCost = inputCost + outputCost
+
   return {
     workloadId: workload.id,
     modelId: model.id,
@@ -99,7 +98,7 @@ export function calculateWorkloadCost(
     monthlyOutputTokens,
     inputCost,
     outputCost,
-    totalCost: inputCost + outputCost,
+    totalCost,
   }
 }
 

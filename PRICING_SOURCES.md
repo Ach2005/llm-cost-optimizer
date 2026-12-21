@@ -1,235 +1,286 @@
 
-# Pricing Sources
+# Pricing Sources and Verification Audit
 
-Last reviewed: 18 December 2026
+Last reviewed: 2026-12-19
 
 Currency: USD
 
 Pricing unit: USD per 1 million tokens unless otherwise stated.
 
-## Pricing Integrity
+## 1. Purpose
 
-Only official provider documentation is accepted as a primary pricing source.
+This document records the official sources used to populate Meterline's
+model catalogue.
 
-A model must not be used in production cost calculations until:
+A model is not considered production-ready merely because its name and
+price appear on a provider website.
 
-- Its exact API model ID is confirmed.
-- Standard input and output prices are confirmed.
-- Applicable context and service-tier conditions are recorded.
-- Cache and batch pricing are independently verified.
-- The verification date is recorded.
+Before setting `pricingVerified: true`, Meterline must verify:
 
-Unverified prices must remain unavailable to the production calculator.
+- Exact API model identifier.
+- Provider and hosting platform.
+- Standard input price.
+- Standard output price.
+- Context window.
+- Cached input price, if caching is supported.
+- Cache-write price and duration, if applicable.
+- Batch price and eligibility, if applicable.
+- Pricing conditions such as region, context length, and peak hours.
 
-## 1. OpenAI
+If the current cost engine cannot represent a pricing condition accurately,
+the model must remain unverified for calculations.
 
-Official pricing:
+## 2. Official pricing sources
 
+| Provider | Official source |
+|---|---|
+| OpenAI | https://developers.openai.com/api/docs/pricing |
+| Anthropic | https://platform.claude.com/docs/en/about-claude/pricing |
+| Google Cloud Model Garden | https://cloud.google.com/model-garden/pricing |
+| Google Gemini API | https://ai.google.dev/gemini-api/docs/pricing |
+| Mistral | https://docs.mistral.ai/inference/pricing |
+| DeepSeek | https://api-docs.deepseek.com/quick_start/pricing/ |
+| Groq | https://console.groq.com/docs/models |
+| Together AI | https://docs.together.ai/docs/changelog |
+
+## 3. OpenAI
+
+Source:
 https://developers.openai.com/api/docs/pricing
 
-Pricing characteristics:
+Official standard rates per million tokens:
 
-- Model-specific input and output prices.
-- Context-length and service-tier conditions.
-- Separate cached-input prices.
-- Separate cache-write prices for different retention durations.
-- Batch pricing for eligible requests.
+| Model ID | Input | Output |
+|---|---:|---:|
+| gpt-6.3-astra | $8.00 | $40.00 |
+| gpt-6.2-sol | $2.00 | $10.00 |
+| gpt-6.1-terra | $1.00 | $5.00 |
+| gpt-6-luna | $0.10 | $0.50 |
 
-Cache-write duration support in the application:
+Important pricing conditions:
 
-- 30 minutes
-- 12 hours
+- Long-context pricing applies above 272,000 input tokens for models
+  with published long rates.
+- Cached input has a separate rate.
+- Cache writes have separate 30-minute and 12-hour rates.
+- Batch pricing is different from standard pricing.
+- Eligible background requests have additional discounted rates.
+- Regional processing and FedRAMP can add premiums.
 
-The calculator must not use a generic cache-write price across different retention durations.
+Meterline implementation rule:
 
-Verification status:
+Do not use one flat rate for workloads exceeding the published
+context threshold. Keep models unverified until the cost engine
+supports the relevant pricing conditions.
 
-Existing catalogue entry is provisional and must not be used in production calculations until the exact current model ID and pricing conditions are confirmed.
+## 4. Anthropic
 
-## 2. Anthropic
+Source:
+https://platform.claude.com/docs/en/about-claude/pricing
 
-Official pricing:
+Official standard rates per million tokens:
 
-https://www.anthropic.com/pricing
+| Model ID | Input | Output |
+|---|---:|---:|
+| claude-opus-5-5 | $4.00 | $20.00 |
+| claude-sonnet-5-5 | $2.00 | $10.00 |
+| claude-haiku-5-5 | $0.10 | $0.50 |
 
-Official model documentation:
+Important pricing conditions:
 
-https://docs.anthropic.com/en/docs/about-claude/models/overview
+- Haiku 5.5 has higher pricing for prompts exceeding 100,000 tokens.
+- Prompt caching has separate read and write prices.
+- Five-minute and one-hour cache writes have different prices.
+- Batch processing provides a 50% discount on input and output tokens.
+- Tool use can add tokens to the request.
 
-Pricing characteristics:
+Meterline implementation rule:
 
-- Model-specific input and output rates.
-- Separate cache-read and cache-write rates.
-- Different cache-write retention durations.
-- Batch pricing conditions.
-- Prompt-length conditions may change prices.
+Haiku 5.5 must not be treated as having a single flat input price
+for all context lengths.
 
-Cache-write duration support in the application:
+## 5. Google
 
-- 5 minutes
-- 1 hour
+Official Google Cloud Model Garden source:
+https://cloud.google.com/model-garden/pricing
 
-Verification status:
-
-Existing catalogue entry is provisional. Confirm current model IDs, rates and retention conditions before enabling production calculations.
-
-## 3. Google Gemini
-
-Official pricing:
-
+Official Gemini API source:
 https://ai.google.dev/gemini-api/docs/pricing
 
-Official model documentation:
+Important distinction:
 
-https://ai.google.dev/gemini-api/docs/models
+Google Cloud Model Garden and Gemini Developer API are separate
+billing surfaces. Their prices must not be mixed.
 
-Pricing characteristics to verify:
+Examples of Google Cloud Model Garden standard rates:
 
-- Standard input and output prices.
-- Cached input prices.
-- Cache storage charges.
-- Batch pricing.
-- Context-length thresholds.
-- Preview-model availability and pricing.
+| Model | Input | Output |
+|---|---:|---:|
+| Gemini 3.1 Pro Preview | $2.00 | $12.00 |
+| Gemini 3.5 Flash | $2.70 | $16.20 |
+| Gemini 3.5 Flash-Lite | $0.54 | $4.50 |
+| Gemini 3.1 Flash-Lite | $0.45 | $2.70 |
 
-Important:
+These are Google Cloud Model Garden rates, not automatically
+the Gemini Developer API rates.
 
-Use Gemini Developer API prices, not Vertex AI prices.
+Important pricing conditions:
 
-Verification status:
+- Gemini 3.1 Pro has different rates above 200,000 input tokens.
+- Batch and Flex rates differ from standard rates.
+- Cached input has separate rates.
+- Regional processing can affect pricing.
+- Some promotional prices have expiration dates.
 
-Existing catalogue entry is provisional. Do not enable production calculations until exact model-level pricing and conditions have been verified.
+Meterline implementation rule:
 
-## 4. Mistral
+Record the billing platform alongside every Google model.
+Do not calculate using Model Garden rates if the user is assumed
+to use the Gemini Developer API.
 
-Official pricing:
+## 6. Mistral
 
+Source:
 https://docs.mistral.ai/inference/pricing
 
-Pricing characteristics:
+Official standard rates per million tokens:
 
-- Model-specific input and output rates.
-- Cached input rates for supported models.
-- Regional inference conditions.
-- Batch and priority conditions must be checked independently.
+| Model | Input | Cached input | Output |
+|---|---:|---:|---:|
+| Mistral Large 4 | $0.70 | $0.07 | $2.10 |
+| Mistral Small 4 | $0.15 | Not listed | $0.60 |
+| Ministral 3 14B | $0.20 | Not listed | $0.20 |
+| Ministral 3 8B | $0.15 | Not listed | $0.15 |
+| Ministral 3 3B | $0.10 | Not listed | $0.10 |
 
-Important:
+Important pricing conditions:
 
-Cached input is not available for every model.
+- Mistral publishes standard, batch, and priority pricing.
+- Regional inference can add a 10% premium.
+- Cached input pricing is model-dependent.
 
-Verification status:
+Meterline implementation rule:
 
-Existing catalogue entry is provisional. Verify exact model IDs and current rates before enabling production calculations.
+Do not assume caching is supported for a model simply because
+another model from the same provider supports it.
 
-## 5. DeepSeek
+## 7. DeepSeek
 
-Official pricing:
+Source:
+https://api-docs.deepseek.com/quick_start/pricing/
 
-https://api-docs.deepseek.com/quick_start/pricing
+Official API model identifiers:
 
-Pricing characteristics:
+- deepseek-flash
+- deepseek-v4-pro
 
-- Cache-hit input rates.
-- Cache-miss input rates.
-- Output rates.
-- Peak and off-peak pricing.
+Official rates per million tokens:
 
-Important:
+| Model ID | Peak input | Peak cached input | Peak output |
+|---|---:|---:|---:|
+| deepseek-flash | $0.30 | $0.006 | $1.20 |
+| deepseek-v4-pro | $1.32 | $0.044 | $3.96 |
 
-Peak and off-peak prices differ.
+Off-peak rates:
 
-The current calculator does not yet implement time-based pricing. Therefore, DeepSeek's time-dependent pricing must not be represented as one universal flat price.
+- Input cache miss: 50% of peak rate.
+- Input cache hit: 50% of peak rate.
+- Output: 50% of peak rate.
 
-Verification status:
+Important pricing conditions:
 
-Existing catalogue entry is provisional and unavailable to production calculations.
+- Peak periods are 01:00–04:00 and 06:00–10:00 UTC,
+  Monday to Friday, excluding Chinese public holidays.
+- All other periods are off-peak.
+- The provider may change prices.
 
-## 6. Groq
+Meterline implementation rule:
 
-Official pricing:
+The current engine does not calculate time-dependent pricing.
+Keep these models unverified until peak/off-peak pricing is supported
+or a clearly labelled conservative estimate is implemented.
 
-https://groq.com/pricing/
+## 8. Groq
 
-Official model documentation:
-
+Source:
 https://console.groq.com/docs/models
 
-Prompt caching:
+Official production model pricing includes:
 
-https://console.groq.com/docs/prompt-caching
+| Model ID | Input | Output |
+|---|---:|---:|
+| openai/gpt-oss-120b | $0.33 | $0.71 |
+| openai/gpt-oss-20b | $0.17 | $0.36 |
 
-Batch:
+Important pricing conditions:
 
-https://console.groq.com/docs/batch
+- Some models are enterprise-only.
+- Some models are preview models.
+- Preview models are not recommended for production workloads.
+- Model availability and pricing must be checked independently.
 
-Pricing characteristics:
+Meterline implementation rule:
 
-- Hosted open-weight models.
-- Model-specific input and output rates.
-- Caching conditions.
-- Batch processing conditions.
-- Some model listings may require contacting sales.
+Do not assign a price to a model marked Contact Sales.
+Do not classify a preview model as production-ready.
 
-Important:
+## 9. Together AI
 
-Groq is the hosting provider. The underlying model owner may be a different company.
+Source:
+https://docs.together.ai/docs/changelog
 
-Do not assign a price to a contact-sales model.
+Official serverless models and prices:
 
-Verification status:
+| Model ID | Input | Cached input | Output |
+|---|---:|---:|---:|
+| deepseek-ai/DeepSeek-V4.1-Flash-1214-fast | $0.48 | $0.0096 | $1.92 |
+| deepseek-ai/DeepSeek-V4.1-Flash-1214 | $0.24 | $0.0048 | $0.96 |
+| LiquidAI/LFM2.5-8B-A1B | $0.03 | Not listed | $0.12 |
 
-Existing Llama catalogue entry is provisional. Verify exact current model ID and pricing before enabling production calculations.
+Important pricing conditions:
 
-## 7. Together AI
+- These prices are for Together AI hosting.
+- They are not direct DeepSeek API prices.
+- Model IDs must match the exact Together AI serverless identifier.
+- Serverless availability must be checked before enabling a model.
 
-Official pricing:
+Meterline implementation rule:
 
-https://www.together.ai/pricing
+Treat Together AI as a separate provider from DeepSeek.
+Never reuse a direct provider's price for a hosted model.
 
-Official model documentation:
+## 10. Verification status
 
-https://docs.together.ai/docs/serverless-models
+The following conditions must be satisfied before enabling
+a model for cost calculations:
 
-Pricing characteristics to verify:
+| Verification item | Required |
+|---|---|
+| Exact API model ID | Yes |
+| Official price source | Yes |
+| Input price | Yes |
+| Output price | Yes |
+| Context window | Yes |
+| Cache pricing, if enabled | Yes |
+| Batch pricing, if enabled | Yes |
+| Pricing conditions represented | Yes |
+| Provider availability confirmed | Yes |
 
-- Exact hosted model ID.
-- Input and output rates.
-- Context limits.
-- Availability and hosting conditions.
-- Batch and caching support where applicable.
+`pricingVerified: true` means the model's standard pricing is
+verified and accurately represented by the current cost engine.
 
-Verification status:
+It does not mean every possible service tier, regional price,
+or optional feature is supported.
 
-No model should be marked verified until its exact API model ID and price have been confirmed from official documentation.
+If the cost engine cannot represent the provider's pricing rules,
+the model must remain `pricingVerified: false`.
 
-## Cache Pricing Rules
+## 11. Review policy
 
-1. Cache reads and cache writes are different billing operations.
-2. Cache-write retention duration must match the provider's actual pricing.
-3. Never assume cache support across all providers.
-4. Cache storage charges must be represented separately where applicable.
-5. Never assume cache and batch discounts stack.
-6. Do not apply a cache-read discount to cache-write traffic.
-7. Do not subtract overlapping batch/cache traffic twice.
-8. If pricing conditions cannot be represented accurately, disable that optimization for the model.
-
-## Batch Pricing Rules
-
-1. Batch eligibility must be provider-specific.
-2. Use official batch input and output rates.
-3. Do not assume every model supports batch processing.
-4. Do not combine batch and cache discounts unless explicitly supported.
-5. Record eligibility assumptions separately from measured usage.
-
-## Verification Rules
-
-1. Use official provider documentation as the primary source.
-2. Never invent or estimate an API price.
-3. Store prices in USD per million tokens.
-4. Record the date each price was actually verified.
-5. Record pricing conditions and effective dates.
-6. Do not assume caching or batch support across providers.
-7. Mark unverified model prices as unavailable.
-8. Review pricing whenever providers publish changes.
-9. Keep provider-specific pricing rules separate from core cost calculation.
-10. Never mark a price verified simply because a model appears in a provider's model list.
+- Review official provider pricing pages before each release.
+- Record the date of the last verification.
+- Never silently change historical report pricing.
+- Preserve the price assumptions used when a report was created.
+- Do not invent missing prices or model identifiers.
+- Do not use third-party aggregators as the final authority
+  for official provider pricing.
